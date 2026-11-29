@@ -29,11 +29,12 @@ const PHOTO_IMPORT_SCHEMA = {
           photo: { type: 'integer' },
           recognizedTitle: { type: 'string' },
           recognizedAuthor: { type: 'string' },
+          recognizedPublisher: { type: 'string' },
           volumeDisplay: { type: 'string' },
           uncertain: { type: 'boolean' },
           notes: { type: 'string' }
         },
-        required: ['position', 'photo', 'recognizedTitle', 'recognizedAuthor', 'volumeDisplay', 'uncertain', 'notes'],
+        required: ['position', 'photo', 'recognizedTitle', 'recognizedAuthor', 'recognizedPublisher', 'volumeDisplay', 'uncertain', 'notes'],
         additionalProperties: false
       }
     }
@@ -110,6 +111,7 @@ function requestSpineAnalysis(images, titles, apiKey, props){
     '- photo にはその本が写っている写真の番号（1枚目なら1）を入れてください。',
     '- recognizedTitle には表紙・背表紙から読み取れた作品名を入れてください。副題や作者名、出版社名は含めないでください。',
     '- recognizedAuthor には表紙・背表紙に書かれた作者名を入れてください。複数（原作と漫画など）なら「/」で区切り、「原作」「漫画」などの役割は付けないでください。読み取れない場合は空文字にしてください。',
+    '- recognizedPublisher には表紙・背表紙に書かれた出版社名（例: "集英社"）を入れてください。レーベル名（例: "ジャンプコミックス"）しか書かれていない場合は、そのレーベルの出版社が明らかなときだけ出版社名にしてください。読み取れない場合は空文字にしてください。',
     '- 読み取った文字が下の「登録済み作品名」のどれかと明らかに同じ作品であれば、その表記に合わせてください。推測で当てはめることはしないでください。',
     '- volumeDisplay には巻数を数字のみで入れてください（例: "12"）。「上」「下」など数字でない巻表記はそのまま入れてください。読み取れない場合は空文字にしてください。',
     '- 作品名か巻数のどちらかに少しでも自信がない場合は uncertain を true にしてください。',
@@ -271,6 +273,7 @@ function validateSpineResult(parsed, imageCount){
         : (imageCount === 1 ? 1 : 0),
       recognizedTitle: book.recognizedTitle.trim(),
       recognizedAuthor: typeof book.recognizedAuthor === 'string' ? book.recognizedAuthor.trim() : '',
+      recognizedPublisher: typeof book.recognizedPublisher === 'string' ? book.recognizedPublisher.trim() : '',
       volumeDisplay: /^\d+$/.test(book.volumeDisplay.trim())
         ? String(Number(book.volumeDisplay.trim()))
         : book.volumeDisplay.trim(),
@@ -348,6 +351,7 @@ function matchExistingTitles(books, titles){
       photo: book.photo,
       recognizedTitle: book.recognizedTitle,
       recognizedAuthor: book.recognizedAuthor || '',
+      recognizedPublisher: book.recognizedPublisher || '',
       volume: book.volumeDisplay,
       uncertain: book.uncertain,
       notes: book.notes,

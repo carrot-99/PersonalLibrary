@@ -249,6 +249,7 @@ async function analyzePhotoImport(){
         checked: true,
         recognizedTitle: row.recognizedTitle,
         recognizedAuthor: row.recognizedAuthor || '',
+        recognizedPublisher: row.recognizedPublisher || '',
         recognizedVolume: row.volume,
         titleId: row.titleId,
         titleName: row.titleName,
@@ -547,6 +548,7 @@ function renderPhotoImportRows(){
     recognized.className = 'photo-import-recognized';
     const recognizedParts = [`読み取り: ${row.recognizedTitle || '（不明）'} ${row.recognizedVolume || ''}`.trim()];
     if(row.recognizedAuthor) recognizedParts.push(`作者: ${row.recognizedAuthor}`);
+    if(row.recognizedPublisher) recognizedParts.push(`出版社: ${row.recognizedPublisher}`);
     if(row.candidates.length > 1) recognizedParts.push(`候補: ${row.candidates.join(' / ')}`);
     if(row.notes) recognizedParts.push(row.notes);
     if(row.photo > 0 && photoImportState.images[row.photo - 1]){
@@ -734,14 +736,16 @@ function buildPhotoTitleAddPanel(row){
     completedSelect.appendChild(option);
   });
 
-  // 作者・出版社は任意。空欄の項目は楽天ブックスから取得する（作者が見つからなければ写真から読み取った作者）
+  // 作者・出版社は任意。写真から読み取れた値を初期値にする。空欄の項目は楽天ブックスから取得する（作者が見つからなければ写真から読み取った作者）
   const authorInput = document.createElement('input');
   authorInput.placeholder = '作者（任意）';
   authorInput.setAttribute('aria-label', '作者');
+  authorInput.value = row.recognizedAuthor || '';
 
   const publisherInput = document.createElement('input');
   publisherInput.placeholder = '出版社（任意）';
   publisherInput.setAttribute('aria-label', '出版社');
+  publisherInput.value = row.recognizedPublisher || '';
 
   const actions = document.createElement('div');
   actions.className = 'photo-title-add-actions';
