@@ -250,6 +250,9 @@ async function analyzePhotoImport(){
         recognizedTitle: row.recognizedTitle,
         recognizedAuthor: row.recognizedAuthor || '',
         recognizedPublisher: row.recognizedPublisher || '',
+        // AI が判断した種別（漫画・ラノベ。判断できなければ空）と、別の種別で登録済みの同名作品
+        recognizedType: row.recognizedType || '',
+        otherTypeTitle: row.otherTypeTitle || null,
         recognizedVolume: row.volume,
         titleId: row.titleId,
         titleName: row.titleName,
@@ -336,6 +339,10 @@ function isPhotoRowOwned(row){
 
 function getPhotoImportVerdict(row){
   if(!row.titleId){
+    const other = row.otherTypeTitle;
+    if(other && row.recognizedType){
+      return { status: PHOTO_VERDICT.NEW_TITLE, detail: `${other.type}の「${other.name}」は登録済みですが、${row.recognizedType}は作品マスタに無い作品です（[作品を追加] で${row.recognizedType}として追加できます。${other.type}なら作品欄で選び直してください）` };
+    }
     return { status: PHOTO_VERDICT.NEW_TITLE, detail: '作品マスタに無い作品です（[作品を追加] で追加できます）' };
   }
 
@@ -551,6 +558,7 @@ function renderPhotoImportRows(){
     const recognizedParts = [`読み取り: ${row.recognizedTitle || '（不明）'} ${row.recognizedVolume || ''}`.trim()];
     if(row.recognizedAuthor) recognizedParts.push(`作者: ${row.recognizedAuthor}`);
     if(row.recognizedPublisher) recognizedParts.push(`出版社: ${row.recognizedPublisher}`);
+    if(row.recognizedType) recognizedParts.push(`種別: ${row.recognizedType}`);
     if(row.candidates.length > 1) recognizedParts.push(`候補: ${row.candidates.join(' / ')}`);
     if(row.notes) recognizedParts.push(row.notes);
     if(row.photo > 0 && photoImportState.images[row.photo - 1]){
@@ -744,6 +752,8 @@ function buildPhotoTitleAddPanel(row){
     option.textContent = value;
     typeSelect.appendChild(option);
   });
+  // 写真から種別が分かれば初期値にする
+  if(row.recognizedType) typeSelect.value = row.recognizedType;
 
   const completedSelect = document.createElement('select');
   ['連載中', '完結済', '未完結'].forEach(value => {
@@ -836,6 +846,19 @@ function buildPhotoTitleAddPanel(row){
   return panel;
 }
 
+// 追加した作品を、同じ読み取り結果の別の行にも当てはめるか（DOM を使わない）
+// 未照合の行、または読み取った種別が追加した作品と同じで、今は別の種別の作品に当たっている行
+// （例: 同名の漫画に当たっていたラノベの別巻）
+function shouldApplyAddedPhotoTitle(other, recognized, title, titles){
+  if(!recognized || String(other.recognizedTitle || '').trim() !== recognized) return false;
+  if(!other.titleId) return true;
+  const titleType = String(title.type || '').trim();
+  if(!titleType || other.recognizedType !== titleType) return false;
+  const current = (titles || []).find(t => String(t.id) === String(other.titleId));
+  const currentType = current ? String(current.type || '').trim() : '';
+  return !!currentType && currentType !== titleType;
+}
+
 function applyAddedPhotoTitle(row, res){
   photoImportState.titles.push(res.title);
   fillPhotoImportDatalist('photoImportTitleList', photoImportState.titles);
@@ -855,7 +878,7 @@ function applyAddedPhotoTitle(row, res){
       other.needsReview = false;
       return;
     }
-    if(!other.titleId && recognized && String(other.recognizedTitle || '').trim() === recognized){
+    if(shouldApplyAddedPhotoTitle(other, recognized, res.title, photoImportState.titles)){
       other.titleId = res.title.id;
       other.titleName = label;
       other.needsReview = !!other.uncertain;

@@ -73,6 +73,18 @@ test('pickVolumesToMarkRead: 選んだ巻まで（巻の順）の、まだ読了
   assert.deepEqual(plain(client.pickVolumesToMarkRead(owned, '1')), []);
 });
 
+test('shouldApplyAddedPhotoTitle: 未照合の行と、同じ種別で別種別の作品に当たっている行に当てはめる', () => {
+  const titles = [{ id: 'T1', type: '漫画' }, { id: 'T9', type: '' }];
+  const added = { id: 'T5', type: 'ラノベ' };
+  const row = (titleId, recognizedType, recognizedTitle = '陰の実力者') => ({ titleId, recognizedType, recognizedTitle });
+  assert.equal(client.shouldApplyAddedPhotoTitle(row('', ''), '陰の実力者', added, titles), true);
+  assert.equal(client.shouldApplyAddedPhotoTitle(row('T1', 'ラノベ'), '陰の実力者', added, titles), true);
+  assert.equal(client.shouldApplyAddedPhotoTitle(row('T1', '漫画'), '陰の実力者', added, titles), false);
+  assert.equal(client.shouldApplyAddedPhotoTitle(row('T1', ''), '陰の実力者', added, titles), false);
+  assert.equal(client.shouldApplyAddedPhotoTitle(row('T9', 'ラノベ'), '陰の実力者', added, titles), false);
+  assert.equal(client.shouldApplyAddedPhotoTitle(row('', '', '別作品'), '陰の実力者', added, titles), false);
+});
+
 test('getPhotoImportStep: 写真を選ぶ → 所持を確認 → 未所持を登録 → 完了', () => {
   assert.equal(client.getPhotoImportStep({ reviewing: false, mode: 'check', hasResult: false }), 1);
   assert.equal(client.getPhotoImportStep({ reviewing: true, mode: 'check', hasResult: false }), 2);

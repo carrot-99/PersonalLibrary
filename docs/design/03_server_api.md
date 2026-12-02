@@ -247,7 +247,7 @@ Box・シリーズの詳細の集計に使います（`getBoxOverview` / `getSer
 
 ### `getTitles()`
 
-戻り値 `[{ id, name }]`。写真解析時に、AI へ渡す作品名一覧と照合対象として使用（`analyzeBookSpines`）。
+戻り値 `[{ id, name, label, type }]`（`type` は種別。未設定は空文字）。写真解析時に、AI へ渡す作品名一覧と照合対象として使用（`analyzeBookSpines`）。
 
 ### `addTitleMasterWeb(name, seriesId, type, completed, author, publisher)`
 
@@ -360,7 +360,7 @@ Box・シリーズの詳細の集計に使います（`getBoxOverview` / `getSer
 |---|---|
 | 引数 | `images: [{ mimeType, data(base64) }]` |
 | 戻り値 | `{ success: true, rows, existingKeys, readStatuses, wishKeys, defaultBoxId }` または `failure(...)` |
-| `rows[]` | `{ position, photo, recognizedTitle, recognizedAuthor, recognizedPublisher, volume, uncertain, notes, match, titleId, titleName, candidates }` |
+| `rows[]` | `{ position, photo, recognizedTitle, recognizedAuthor, recognizedPublisher, recognizedType, volume, uncertain, notes, match, titleId, titleName, otherTypeTitle, candidates }`。`otherTypeTitle` は別の種別でだけ登録されている同名作品 `{ id, name, type }`（なければ `null`） |
 | `existingKeys` | 登録済みの `TitleID|巻数` 一覧（クライアントでの重複判定用、`getLibraryKeys()`） |
 | `readStatuses` | 登録済みの本の読書状況 `{ "TitleID|巻数": 状況 }`（`getLibraryReadStatuses()`。`M_Read` に行のない本は読了。同じ巻が複数あれば読了でないほう） |
 | `defaultBoxId` | Box の初期値。最後に登録した書籍の Box（存在する場合）、なければ `M_Box` の先頭（`getDefaultPhotoImportBoxId()`） |
@@ -373,7 +373,7 @@ Box・シリーズの詳細の集計に使います（`getBoxOverview` / `getSer
 - `output_config.format` に JSON スキーマ（`PHOTO_IMPORT_SCHEMA`）を指定し、次の形式で応答させます。
 
 ```json
-{ "books": [ { "position": 1, "photo": 1, "recognizedTitle": "作品名", "recognizedAuthor": "作者名", "recognizedPublisher": "出版社名", "volumeDisplay": "12", "uncertain": false, "notes": "" } ] }
+{ "books": [ { "position": 1, "photo": 1, "recognizedTitle": "作品名", "recognizedAuthor": "作者名", "recognizedPublisher": "出版社名", "recognizedType": "漫画", "volumeDisplay": "12", "uncertain": false, "notes": "" } ] }
 ```
 
 | 項目 | 内容 |
@@ -383,6 +383,7 @@ Box・シリーズの詳細の集計に使います（`getBoxOverview` / `getSer
 | `recognizedTitle` | 読み取った作品名（副題・作者・出版社は除く） |
 | `recognizedAuthor` | 表紙・背表紙に書かれた作者名（複数なら `/` 区切り、役割は付けない。読めなければ空文字）。作品を追加するときの作者欄の初期値。欄を空にして追加し、楽天でも作者が見つからなければ使う |
 | `recognizedPublisher` | 表紙・背表紙に書かれた出版社名（レーベル名だけのときは出版社が明らかな場合のみ出版社名にする。読めなければ空文字）。作品を追加するときの出版社欄の初期値 |
+| `recognizedType` | 本の種別 `漫画` / `ラノベ`（判断できなければ空文字。スキーマで 3 値に限定）。同名の原作小説とコミカライズを区別するため、作品名ではなくレーベル・「漫画:」等の表記・判型から判断させる。作品照合と、作品を追加するときの種別欄の初期値に使う |
 | `volumeDisplay` | 巻数（数字のみ。「上」等はそのまま。不明は空文字） |
 | `uncertain` | 作品名・巻数に自信がない場合 `true` |
 
@@ -411,10 +412,11 @@ Box・シリーズの詳細の集計に使います（`getBoxOverview` / `getSer
    - 片方がもう片方を含む（2 文字以上）: `0.6 + 0.4 × 短い方の長さ / 長い方の長さ`
    - それ以外: 文字バイグラムの Dice 係数
 3. 類似度 0.5 以上を候補とし、降順で上位 3 件を `candidates` に設定。最上位を `titleId` / `titleName` に設定。
+4. `recognizedType` があるときは、種別の違う作品（種別未設定の作品は除く）を `titleId` に当てはめない（`candidates` には残す）。同じ作品名が別の種別でだけ登録されているときは `titleId` を空にし（あいまい一致の別作品も当てはめない）、その作品を `otherTypeTitle` に入れる。例: 漫画だけ登録済みの作品のラノベを撮ると、所持済みではなく「未所持の作品」になる。
 
 | `match` | 条件 |
 |---|---|
-| `exact` | 類似度 1 の候補がちょうど 1 件 |
+| `exact` | 類似度 1 の候補（手順 4 で種別の違うものを除いた後）がちょうど 1 件 |
 | `fuzzy` | 上記以外で候補あり |
 | `none` | 候補なし（`titleId` は空） |
 
