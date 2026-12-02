@@ -81,7 +81,8 @@ function getTitles(){
   return data.map(row => ({
     id: row[0],
     name: row[1],
-    label: labelMap.get(String(row[0]).trim())
+    label: labelMap.get(String(row[0]).trim()),
+    type: String(row[3] || '').trim()
   }));
 }
 
