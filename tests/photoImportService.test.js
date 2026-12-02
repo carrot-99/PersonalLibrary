@@ -26,8 +26,8 @@ test('validateSpineResult: 不正な項目を除き、巻数・写真番号を�
   }, 2));
 
   assert.deepEqual(books, [
-    { position: 1, photo: 1, recognizedTitle: 'A', recognizedAuthor: '', recognizedPublisher: '', volumeDisplay: '上', uncertain: false, notes: '' },
-    { position: 2, photo: 0, recognizedTitle: 'B', recognizedAuthor: '作者B', recognizedPublisher: '出版社B', volumeDisplay: '5', uncertain: true, notes: '帯' }
+    { position: 1, photo: 1, recognizedTitle: 'A', recognizedAuthor: '', recognizedPublisher: '', recognizedType: '', volumeDisplay: '上', uncertain: false, notes: '' },
+    { position: 2, photo: 0, recognizedTitle: 'B', recognizedAuthor: '作者B', recognizedPublisher: '出版社B', recognizedType: '', volumeDisplay: '5', uncertain: true, notes: '帯' }
   ]);
   assert.throws(() => gas.validateSpineResult({}, 1), /AIの応答が不正/);
 });
@@ -71,6 +71,44 @@ test('matchExistingTitles: 完全一致・あいまい一致・該当なしを�
   ]);
   assert.deepEqual(rows[1].candidates, ['よつばと!（漫画）', 'よつばと!（ラノベ）']);
   assert.equal(rows[0].volume, '3');
+});
+
+test('matchExistingTitles: 読み取った種別と違う作品には当てはめない', () => {
+  const { gas } = loadServer({});
+  const titles = [
+    { id: 'T1', name: '陰の実力者になりたくて！', label: '陰の実力者になりたくて！', type: '漫画' },
+    { id: 'T2', name: 'よつばと!', label: 'よつばと!（漫画）', type: '漫画' },
+    { id: 'T3', name: 'よつばと!', label: 'よつばと!（ラノベ）', type: 'ラノベ' },
+    { id: 'T4', name: '進撃の巨人', label: '進撃の巨人', type: '' }
+  ];
+  const book = (title, type) => ({ position: 1, photo: 1, recognizedTitle: title, recognizedType: type, volumeDisplay: '1', uncertain: false, notes: '' });
+  const rows = plain(gas.matchExistingTitles([
+    book('陰の実力者になりたくて！', 'ラノベ'),
+    book('陰の実力者になりたくて！', '漫画'),
+    book('陰の実力者になりたくて！', ''),
+    book('よつばと!', 'ラノベ'),
+    book('進撃の巨人', 'ラノベ')
+  ], titles));
+
+  assert.deepEqual(rows.map(r => [r.match, r.titleId]), [
+    ['none', ''],      // 漫画しかないのでラノベは未登録扱い
+    ['exact', 'T1'],
+    ['exact', 'T1'],   // 種別が分からなければ今までどおり
+    ['exact', 'T3'],   // 同名 2 件でも種別で 1 件に決まる
+    ['exact', 'T4']    // 種別未設定の作品は当てはめてよい
+  ]);
+  assert.deepEqual(rows[0].otherTypeTitle, { id: 'T1', name: '陰の実力者になりたくて！', type: '漫画' });
+  assert.equal(rows[0].recognizedType, 'ラノベ');
+  assert.equal(rows[1].otherTypeTitle, null);
+});
+
+test('validateSpineResult: 種別は 漫画 / ラノベ 以外を空にする', () => {
+  const { gas } = loadServer({});
+  const books = plain(gas.validateSpineResult({ books: [
+    { position: 1, recognizedTitle: 'A', recognizedType: 'ラノベ', volumeDisplay: '1' },
+    { position: 2, recognizedTitle: 'B', recognizedType: '小説', volumeDisplay: '1' }
+  ] }, 1));
+  assert.deepEqual(books.map(b => b.recognizedType), ['ラノベ', '']);
 });
 
 test('getDefaultPhotoImportBoxId: 最後に登録した本の Box、なければ先頭の Box', () => {

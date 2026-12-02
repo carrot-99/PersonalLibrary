@@ -178,7 +178,7 @@ G〜I 列は後から足した列で、既存の行は空のまま（見出し�
 | C (3) | 更新日 | 日付 | `getToday()` |
 
 - **行のない書籍は `読了`**（`READ_DEFAULT_STATUS`）。読書状況の記録を始める前（2026-11-01 より前）に登録した本は読了として扱う。
-- 新しく登録した本（`addNewVolumeWeb` / `bulkAddLibraryFromPhoto`）は `未読` の行を作る（写真から登録で「読了として登録」にしたときは `読了`）。
+- 新しく登録した本（`addNewVolumeWeb` / `bulkAddLibraryFromPhoto`）は `未読` の行を作る（写真から登録で読んだ本は、登録後の確認画面の [読了] で `読了` にする）。
 - 書籍を削除すると（`deleteLibraryMaster`）その行も消す。
 
 ### 2.3.12 M_Recommend（おすすめの漫画）

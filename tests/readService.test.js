@@ -29,13 +29,12 @@ test('addNewVolumeWeb: 新しく登録した本は未読（シートがなけれ
   assert.equal(gas.getLibrarySummary().unread, 2);
 });
 
-test('addBulkVolumesWeb / bulkAddLibraryFromPhoto: 読了として登録もできる', () => {
+test('addBulkVolumesWeb / bulkAddLibraryFromPhoto: 読了として登録もできる（写真から登録は常に未読）', () => {
   const { gas, ss } = loadServer(baseSheets());
-  gas.addBulkVolumesWeb([{ titleId: 'T000002', volume: '2', boxId: 'B01' }]);
+  gas.addBulkVolumesWeb([{ titleId: 'T000002', volume: '2', boxId: 'B01' }], '読了');
   const res = gas.bulkAddLibraryFromPhoto([{ rowId: 'r1', titleId: 'T000002', volume: '3', boxId: 'B01', label: 'よつばと! 3巻' }], { read: true });
   assert.equal(res.added, 1);
-  gas.bulkAddLibraryFromPhoto([{ rowId: 'r2', titleId: 'T000002', volume: '4', boxId: 'B01', label: 'よつばと! 4巻' }]);
-  assert.deepEqual(statuses(ss), { L000004: '未読', L000005: '読了', L000006: '未読' });
+  assert.deepEqual(statuses(ss), { L000004: '読了', L000005: '未読' });
 });
 
 test('setReadStatusWeb: 複数の書籍をまとめて変更し、既存の行は書き換える', () => {

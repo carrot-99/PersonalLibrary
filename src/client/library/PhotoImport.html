@@ -250,6 +250,9 @@ async function analyzePhotoImport(){
         recognizedTitle: row.recognizedTitle,
         recognizedAuthor: row.recognizedAuthor || '',
         recognizedPublisher: row.recognizedPublisher || '',
+        // AI が判断した種別（漫画・ラノベ。判断できなければ空）と、別の種別で登録済みの同名作品
+        recognizedType: row.recognizedType || '',
+        otherTypeTitle: row.otherTypeTitle || null,
         recognizedVolume: row.volume,
         titleId: row.titleId,
         titleName: row.titleName,
@@ -334,6 +337,10 @@ function isPhotoRowOwned(row){
 
 function getPhotoImportVerdict(row){
   if(!row.titleId){
+    const other = row.otherTypeTitle;
+    if(other && row.recognizedType){
+      return { status: PHOTO_VERDICT.NEW_TITLE, detail: `${other.type}の「${other.name}」は登録済みですが、${row.recognizedType}は作品マスタに無い作品です（[作品を追加] で${row.recognizedType}として追加できます。${other.type}なら作品欄で選び直してください）` };
+    }
     return { status: PHOTO_VERDICT.NEW_TITLE, detail: '作品マスタに無い作品です（[作品を追加] で追加できます）' };
   }
 
@@ -420,14 +427,55 @@ function markPhotoImportRead(){
   callGAS('markPhotoBooksRead', function(res){
     setPhotoImportBusy(false);
     if(res && res.success){
-      (res.updatedKeys || []).forEach(key => { photoImportState.readStatuses[key] = '読了'; });
+      const updatedKeys = res.updatedKeys || [];
+      updatedKeys.forEach(key => { photoImportState.readStatuses[key] = '読了'; });
       showSuccess(res.message);
       loadLibrarySummary('libraryGlobal');
-      refreshPhotoImportStatuses();
+
+      const labels = pickPhotoReadLabels(photoImportState.rows.map(row => ({
+        key: row.titleId ? `${row.titleId}|${getSinglePhotoVolume(row)}` : '',
+        label: `${row.titleName} ${getSinglePhotoVolume(row)}巻`
+      })), updatedKeys);
+      renderPhotoReadResult(res.message, labels);
+
+      // 未所持の本が残っていなければ完了（写真と一覧をクリアして結果だけ表示する）。残っていれば一覧はそのまま
+      if(photoImportState.rows.every(isPhotoRowOwned)) resetPhotoImport();
+      else refreshPhotoImportStatuses();
+      document.getElementById('photoImportResult').scrollIntoView({ behavior: 'smooth', block: 'center' });
     } else {
       showError(res && res.message ? res.message : '読了にできませんでした');
     }
   }, keys);
+}
+
+// 読了にした巻の表示名（DOM を使わない）。items: [{ key: 'TitleID|巻数', label }]、updatedKeys の順・同じ巻は 1 つ
+function pickPhotoReadLabels(items, updatedKeys){
+  return (updatedKeys || [])
+    .map(key => (items || []).find(item => item.key === key))
+    .filter(Boolean)
+    .map(item => item.label);
+}
+
+// 読了の結果（登録の結果と入れ替える）
+function renderPhotoReadResult(message, labels){
+  const area = document.getElementById('photoImportResult');
+  area.innerHTML = '';
+
+  const summary = document.createElement('div');
+  summary.className = 'photo-import-result-summary';
+  summary.textContent = `✓ 完了: ${message}`;
+  area.appendChild(summary);
+
+  if(labels.length > 0){
+    const list = document.createElement('ul');
+    labels.forEach(label => {
+      const li = document.createElement('li');
+      li.textContent = `読了: ${label}`;
+      list.appendChild(li);
+    });
+    area.appendChild(list);
+  }
+  updatePhotoImportSteps();
 }
 
 function isPhotoRowWished(row){
@@ -549,6 +597,7 @@ function renderPhotoImportRows(){
     const recognizedParts = [`読み取り: ${row.recognizedTitle || '（不明）'} ${row.recognizedVolume || ''}`.trim()];
     if(row.recognizedAuthor) recognizedParts.push(`作者: ${row.recognizedAuthor}`);
     if(row.recognizedPublisher) recognizedParts.push(`出版社: ${row.recognizedPublisher}`);
+    if(row.recognizedType) recognizedParts.push(`種別: ${row.recognizedType}`);
     if(row.candidates.length > 1) recognizedParts.push(`候補: ${row.candidates.join(' / ')}`);
     if(row.notes) recognizedParts.push(row.notes);
     if(row.photo > 0 && photoImportState.images[row.photo - 1]){
@@ -727,6 +776,8 @@ function buildPhotoTitleAddPanel(row){
     option.textContent = value;
     typeSelect.appendChild(option);
   });
+  // 写真から種別が分かれば初期値にする
+  if(row.recognizedType) typeSelect.value = row.recognizedType;
 
   const completedSelect = document.createElement('select');
   ['連載中', '完結済', '未完結'].forEach(value => {
@@ -819,6 +870,19 @@ function buildPhotoTitleAddPanel(row){
   return panel;
 }
 
+// 追加した作品を、同じ読み取り結果の別の行にも当てはめるか（DOM を使わない）
+// 未照合の行、または読み取った種別が追加した作品と同じで、今は別の種別の作品に当たっている行
+// （例: 同名の漫画に当たっていたラノベの別巻）
+function shouldApplyAddedPhotoTitle(other, recognized, title, titles){
+  if(!recognized || String(other.recognizedTitle || '').trim() !== recognized) return false;
+  if(!other.titleId) return true;
+  const titleType = String(title.type || '').trim();
+  if(!titleType || other.recognizedType !== titleType) return false;
+  const current = (titles || []).find(t => String(t.id) === String(other.titleId));
+  const currentType = current ? String(current.type || '').trim() : '';
+  return !!currentType && currentType !== titleType;
+}
+
 function applyAddedPhotoTitle(row, res){
   photoImportState.titles.push(res.title);
   fillPhotoImportDatalist('photoImportTitleList', photoImportState.titles);
@@ -838,7 +902,7 @@ function applyAddedPhotoTitle(row, res){
       other.needsReview = false;
       return;
     }
-    if(!other.titleId && recognized && String(other.recognizedTitle || '').trim() === recognized){
+    if(shouldApplyAddedPhotoTitle(other, recognized, res.title, photoImportState.titles)){
       other.titleId = res.title.id;
       other.titleName = label;
       other.needsReview = !!other.uncertain;
@@ -1003,26 +1067,29 @@ function registerPhotoImport(){
           if(title) title.completed = '完結済';
         });
       if((res.completedTitles || []).length > 0) refreshMasterData();
-      photoImportState.rows = photoImportState.rows.filter(row => !addedIds.has(row.rowId));
+      // 登録した行は一覧に残し、未読の所持済みの本として扱う（続けて [読了] で読了にできるように）
       targets.filter(row => addedIds.has(row.rowId)).forEach(row => {
-        const parsed = parseVolumeInput(row.volume);
-        if(parsed.valid) photoImportState.existingKeys.add(`${row.titleId}|${parsed.values[0]}`);
+        applyRegisteredPhotoRow(row, photoImportState.existingKeys, photoImportState.readStatuses);
       });
       (res.duplicates || []).forEach(item => {
         const row = targets.find(t => t.rowId === item.rowId);
         const parsed = row ? parseVolumeInput(row.volume) : null;
         if(parsed && parsed.valid) photoImportState.existingKeys.add(`${row.titleId}|${parsed.values[0]}`);
+        if(row) row.checked = false;
       });
       renderPhotoImportRows();
 
-      // 対応が必要な行が残っていなければ、写真と候補一覧をクリアする
+      // 対応が必要な行（失敗した行など）が残っていなければ確認結果に戻る
       const pending = photoImportState.rows.some(row =>
         row.checked && row.status !== PHOTO_STATUS.DUPLICATE
       );
-      if(res.added > 0 && !pending) resetPhotoImport();
+      if(!pending) backToPhotoImportCheck();
 
       if(res.added > 0){
-        showSuccess(`${res.added} 件を登録しました` + (res.wishRemoved > 0 ? `（欲しい巻リストから${res.wishRemoved}件外しました）` : ''));
+        const readable = getPhotoReadKeys().length;
+        showSuccess(`${res.added} 件を登録しました`
+          + (res.wishRemoved > 0 ? `（欲しい巻リストから${res.wishRemoved}件外しました）` : '')
+          + (!pending && readable > 0 ? `。読んだ本は [読了（${readable}冊）] で読了にできます` : ''));
         loadRecentLibrary('globalRecentLibraryTable');
         loadLibrarySummary('libraryGlobal');
       } else {
@@ -1033,7 +1100,19 @@ function registerPhotoImport(){
       setPhotoImportBusy(false);
       showError(error && error.message ? error.message : '登録に失敗しました');
     })
-    .bulkAddLibraryFromPhoto(payload, { read: document.getElementById('photoImportReadDone').checked });
+    .bulkAddLibraryFromPhoto(payload);
+}
+
+// 登録できた行を所持済み・未読にする（DOM を使わない）。existingKeys: Set、readStatuses: { 'TitleID|巻数': 状況 }
+// 登録対象から外し、[読了にする] の対象に含める（読んでいない本は行の [読了にしない] で外す）
+function applyRegisteredPhotoRow(row, existingKeys, readStatuses){
+  row.checked = false;
+  row.markRead = true;
+  const parsed = parseVolumeInput(row.volume);
+  if(!parsed.valid || parsed.values.length !== 1) return;
+  const key = `${row.titleId}|${parsed.values[0]}`;
+  existingKeys.add(key);
+  readStatuses[key] = '未読';
 }
 
 function resetPhotoImport(){

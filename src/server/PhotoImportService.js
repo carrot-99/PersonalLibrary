@@ -30,11 +30,12 @@ const PHOTO_IMPORT_SCHEMA = {
           recognizedTitle: { type: 'string' },
           recognizedAuthor: { type: 'string' },
           recognizedPublisher: { type: 'string' },
+          recognizedType: { type: 'string', enum: ['漫画', 'ラノベ', ''] },
           volumeDisplay: { type: 'string' },
           uncertain: { type: 'boolean' },
           notes: { type: 'string' }
         },
-        required: ['position', 'photo', 'recognizedTitle', 'recognizedAuthor', 'recognizedPublisher', 'volumeDisplay', 'uncertain', 'notes'],
+        required: ['position', 'photo', 'recognizedTitle', 'recognizedAuthor', 'recognizedPublisher', 'recognizedType', 'volumeDisplay', 'uncertain', 'notes'],
         additionalProperties: false
       }
     }
@@ -112,6 +113,7 @@ function requestSpineAnalysis(images, titles, apiKey, props){
     '- recognizedTitle には表紙・背表紙から読み取れた作品名を入れてください。副題や作者名、出版社名は含めないでください。',
     '- recognizedAuthor には表紙・背表紙に書かれた作者名を入れてください。複数（原作と漫画など）なら「/」で区切り、「原作」「漫画」などの役割は付けないでください。読み取れない場合は空文字にしてください。',
     '- recognizedPublisher には表紙・背表紙に書かれた出版社名（例: "集英社"）を入れてください。レーベル名（例: "ジャンプコミックス"）しか書かれていない場合は、そのレーベルの出版社が明らかなときだけ出版社名にしてください。読み取れない場合は空文字にしてください。',
+    '- recognizedType には、その本が漫画なら "漫画"、ライトノベル（文字が中心の小説）なら "ラノベ" を入れてください。同じ作品名で原作小説とコミカライズ（漫画）の両方があることが多いので、作品名ではなく本そのものから判断してください（レーベル名（例: "〜コミックス" は漫画、"〜文庫" "〜ノベルス" "〜ブックス" の小説レーベルはラノベ）、"漫画:" "作画:" "イラスト:" などの表記、判型や表紙の作りなど）。判断できない場合は空文字にしてください。',
     '- 読み取った文字が下の「登録済み作品名」のどれかと明らかに同じ作品であれば、その表記に合わせてください。推測で当てはめることはしないでください。',
     '- volumeDisplay には巻数を数字のみで入れてください（例: "12"）。「上」「下」など数字でない巻表記はそのまま入れてください。読み取れない場合は空文字にしてください。',
     '- 作品名か巻数のどちらかに少しでも自信がない場合は uncertain を true にしてください。',
@@ -274,6 +276,7 @@ function validateSpineResult(parsed, imageCount){
       recognizedTitle: book.recognizedTitle.trim(),
       recognizedAuthor: typeof book.recognizedAuthor === 'string' ? book.recognizedAuthor.trim() : '',
       recognizedPublisher: typeof book.recognizedPublisher === 'string' ? book.recognizedPublisher.trim() : '',
+      recognizedType: TITLE_TYPES.includes(book.recognizedType) ? book.recognizedType : '',
       volumeDisplay: /^\d+$/.test(book.volumeDisplay.trim())
         ? String(Number(book.volumeDisplay.trim()))
         : book.volumeDisplay.trim(),
@@ -328,19 +331,27 @@ function matchExistingTitles(books, titles){
   const normalizedTitles = titles.map(t => ({
     id: String(t.id),
     name: String(t.label || t.name || ''),
-    key: normalizeTitleForMatch(t.name)
+    key: normalizeTitleForMatch(t.name),
+    type: String(t.type || '').trim()
   }));
 
   return books.map(book => {
     const key = normalizeTitleForMatch(book.recognizedTitle);
+    const recognizedType = book.recognizedType || '';
 
     const scored = normalizedTitles
-      .map(t => ({ id: t.id, name: t.name, score: titleSimilarity(key, t.key) }))
+      .map(t => ({ id: t.id, name: t.name, type: t.type, score: titleSimilarity(key, t.key) }))
       .filter(t => t.score >= PHOTO_IMPORT.SUGGEST_THRESHOLD)
       .sort((a, b) => b.score - a.score);
 
-    const exact = scored.filter(t => t.score === 1);
-    const best = scored[0] || null;
+    // 種別（漫画・ラノベ）が読み取れたら、種別の違う作品には当てはめない（種別未設定の作品は当てはめてよい）
+    const sameType = recognizedType ? scored.filter(t => !t.type || t.type === recognizedType) : scored;
+    const exact = sameType.filter(t => t.score === 1);
+    // 同じ名前の作品が別の種別でだけ登録されている（例: 漫画は持っていて、ラノベは未登録）
+    const otherTypeExact = exact.length === 0
+      ? scored.find(t => t.score === 1 && t.type && t.type !== recognizedType)
+      : null;
+    const best = otherTypeExact ? null : (sameType[0] || null);
 
     let match = 'none';
     if(exact.length === 1) match = 'exact';
@@ -352,12 +363,15 @@ function matchExistingTitles(books, titles){
       recognizedTitle: book.recognizedTitle,
       recognizedAuthor: book.recognizedAuthor || '',
       recognizedPublisher: book.recognizedPublisher || '',
+      recognizedType,
       volume: book.volumeDisplay,
       uncertain: book.uncertain,
       notes: book.notes,
       match,
       titleId: best ? best.id : '',
       titleName: best ? best.name : '',
+      // 別の種別で登録済みの同名作品（作品欄で選び直せるよう候補にも残す）
+      otherTypeTitle: otherTypeExact ? { id: otherTypeExact.id, name: otherTypeExact.name, type: otherTypeExact.type } : null,
       candidates: scored.slice(0, 3).map(t => t.name)
     };
   });
@@ -541,9 +555,9 @@ function markPhotoBooksRead(keys){
 // 確定行の一括登録
 // rows: [{ rowId, titleId, volume, boxId, label, markCompleted }, ...]
 // markCompleted: 最終巻。登録できた場合に作品を完結済へ更新する
-// options.read: true なら読了として登録（省略時は未読）
+// 登録した本は未読（読了にするときは、登録後の確認画面の [読了] で markPhotoBooksRead を使う）
 // ----------------------
-function bulkAddLibraryFromPhoto(rows, options){
+function bulkAddLibraryFromPhoto(rows){
 
   if(!Array.isArray(rows) || rows.length === 0){
     return failure('登録対象がありません');
@@ -599,7 +613,7 @@ function bulkAddLibraryFromPhoto(rows, options){
     }
 
     try{
-      const res = addBulkVolumesWeb(entries, options && options.read ? '読了' : READ_NEW_STATUS);
+      const res = addBulkVolumesWeb(entries, READ_NEW_STATUS);
       if(!res.success){
         return failure(res.message);
       }
