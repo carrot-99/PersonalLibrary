@@ -539,9 +539,10 @@ function markPhotoBooksRead(keys){
 
 // ----------------------
 // 確定行の一括登録
-// rows: [{ rowId, titleId, volume, boxId, label, markCompleted }, ...]
+// rows: [{ rowId, titleId, volume, boxId, label, markCompleted, read }, ...]
 // markCompleted: 最終巻。登録できた場合に作品を完結済へ更新する
-// options.read: true なら読了として登録（省略時は未読）
+// read: true ならその本を読了として登録、false なら未読（省略時は options.read に従う）
+// options.read: 行に read がないときの既定（true なら読了。省略時は未読）
 // ----------------------
 function bulkAddLibraryFromPhoto(rows, options){
 
@@ -576,10 +577,12 @@ function bulkAddLibraryFromPhoto(rows, options){
       return;
     }
 
+    const read = typeof row.read === 'boolean' ? row.read : !!(options && options.read);
     entries.push({
       titleId: String((row && row.titleId) || '').trim(),
       volume: parsedVolume.values[0],
-      boxId
+      boxId,
+      readStatus: read ? '読了' : READ_NEW_STATUS
     });
     sources.push({ rowId, label, titleId: String((row && row.titleId) || '').trim(), markCompleted: !!(row && row.markCompleted) });
   });
@@ -599,7 +602,7 @@ function bulkAddLibraryFromPhoto(rows, options){
     }
 
     try{
-      const res = addBulkVolumesWeb(entries, options && options.read ? '読了' : READ_NEW_STATUS);
+      const res = addBulkVolumesWeb(entries, READ_NEW_STATUS);
       if(!res.success){
         return failure(res.message);
       }

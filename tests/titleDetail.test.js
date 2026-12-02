@@ -92,6 +92,19 @@ test('pickPhotoReadKeys: 所持済みで読了でなく、外していない巻�
   assert.deepEqual(Array.from(keys), ['T1|1']);
 });
 
+test('isPhotoReadAll: 登録対象の行がすべて読了として登録のときだけ true', () => {
+  assert.equal(client.isPhotoReadAll([]), false);
+  assert.equal(client.isPhotoReadAll([{ checked: false, registerRead: false }]), false);
+  assert.equal(client.isPhotoReadAll([
+    { checked: true, registerRead: true },
+    { checked: false, registerRead: false }
+  ]), true);
+  assert.equal(client.isPhotoReadAll([
+    { checked: true, registerRead: true },
+    { checked: true, registerRead: false }
+  ]), false);
+});
+
 test('checkVolumeRename: 1 巻だけ・変わっていない・同じ作品の巻と重なるときはメッセージ', () => {
   const owned = [{ id: 'L1', volume: '1' }, { id: 'L2', volume: '2' }, { id: 'L3', volume: '外伝' }];
   assert.equal(client.checkVolumeRename(owned, 'L2', '2.5'), '');

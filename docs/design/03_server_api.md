@@ -446,7 +446,7 @@ Box・シリーズの詳細の集計に使います（`getBoxOverview` / `getSer
 
 | 項目 | 内容 |
 |---|---|
-| 引数 | `rows: [{ rowId, titleId, volume, boxId, label, markCompleted }]`（最大 200 件）、`options.read`: `true` なら読了として登録（省略時は未読） |
+| 引数 | `rows: [{ rowId, titleId, volume, boxId, label, markCompleted, read }]`（最大 200 件）。`read`: `true` ならその本を読了、`false` なら未読として登録。行に `read` がなければ `options.read`（`true` なら読了。省略時は未読） |
 | 戻り値 | `{ success: true, added, duplicates: [{ rowId, label, message }], failed: [...], addedRowIds, completedTitles }` |
 | 排他 | 登録処理をスクリプトロックで保護 |
 

@@ -35,7 +35,8 @@
         <!-- 所持済みで読了でない本をまとめて読了にする（行の [読了にしない] で外せる。markPhotoImportRead） -->
         <button id="photoImportMarkRead" class="photo-import-mark-read" type="button" title="所持済みの本を読了にする" onclick="markPhotoImportRead()">読了</button>
       </div>
-      <label class="register-only photo-import-read"><input type="checkbox" id="photoImportReadDone"> 読了として登録（チェックなしは未読）</label>
+      <!-- 読了は行ごとの [読了] で選ぶ。このチェックは全行をまとめて切り替える（applyPhotoImportReadAll） -->
+      <label class="register-only photo-import-read"><input type="checkbox" id="photoImportReadDone" onchange="applyPhotoImportReadAll()"> すべて読了として登録（1冊ずつは各行の [読了] で選べます。選ばない本は未読）</label>
       <button id="photoImportRegisterButton" class="register-only" type="button" onclick="registerPhotoImport()">登録確定</button>
       <button id="photoImportBackToCheck" class="register-only photo-import-back" type="button" onclick="backToPhotoImportCheck()">確認結果に戻る</button>
     </div>
