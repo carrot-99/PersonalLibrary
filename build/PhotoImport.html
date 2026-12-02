@@ -261,8 +261,6 @@ async function analyzePhotoImport(){
         needsReview: row.match !== 'exact' || row.uncertain,
         uncertain: row.uncertain,
         markCompleted: false,
-        // 未所持の本を読了として登録するか（登録モードの行の [読了]。初期値は「すべて読了として登録」）
-        registerRead: document.getElementById('photoImportReadDone').checked,
         // 所持済みの本を [読了にする] の対象にするか（読了でない本は初めから対象）
         markRead: true,
         photo: row.photo || 0,
@@ -429,14 +427,55 @@ function markPhotoImportRead(){
   callGAS('markPhotoBooksRead', function(res){
     setPhotoImportBusy(false);
     if(res && res.success){
-      (res.updatedKeys || []).forEach(key => { photoImportState.readStatuses[key] = '読了'; });
+      const updatedKeys = res.updatedKeys || [];
+      updatedKeys.forEach(key => { photoImportState.readStatuses[key] = '読了'; });
       showSuccess(res.message);
       loadLibrarySummary('libraryGlobal');
-      refreshPhotoImportStatuses();
+
+      const labels = pickPhotoReadLabels(photoImportState.rows.map(row => ({
+        key: row.titleId ? `${row.titleId}|${getSinglePhotoVolume(row)}` : '',
+        label: `${row.titleName} ${getSinglePhotoVolume(row)}巻`
+      })), updatedKeys);
+      renderPhotoReadResult(res.message, labels);
+
+      // 未所持の本が残っていなければ完了（写真と一覧をクリアして結果だけ表示する）。残っていれば一覧はそのまま
+      if(photoImportState.rows.every(isPhotoRowOwned)) resetPhotoImport();
+      else refreshPhotoImportStatuses();
+      document.getElementById('photoImportResult').scrollIntoView({ behavior: 'smooth', block: 'center' });
     } else {
       showError(res && res.message ? res.message : '読了にできませんでした');
     }
   }, keys);
+}
+
+// 読了にした巻の表示名（DOM を使わない）。items: [{ key: 'TitleID|巻数', label }]、updatedKeys の順・同じ巻は 1 つ
+function pickPhotoReadLabels(items, updatedKeys){
+  return (updatedKeys || [])
+    .map(key => (items || []).find(item => item.key === key))
+    .filter(Boolean)
+    .map(item => item.label);
+}
+
+// 読了の結果（登録の結果と入れ替える）
+function renderPhotoReadResult(message, labels){
+  const area = document.getElementById('photoImportResult');
+  area.innerHTML = '';
+
+  const summary = document.createElement('div');
+  summary.className = 'photo-import-result-summary';
+  summary.textContent = `✓ 完了: ${message}`;
+  area.appendChild(summary);
+
+  if(labels.length > 0){
+    const list = document.createElement('ul');
+    labels.forEach(label => {
+      const li = document.createElement('li');
+      li.textContent = `読了: ${label}`;
+      list.appendChild(li);
+    });
+    area.appendChild(list);
+  }
+  updatePhotoImportSteps();
 }
 
 function isPhotoRowWished(row){
@@ -603,17 +642,6 @@ function renderPhotoImportRows(){
     };
     recognized.appendChild(finalToggle);
 
-    // 未所持の本: 読了として登録するか（登録のときだけ）
-    const registerReadToggle = document.createElement('button');
-    registerReadToggle.type = 'button';
-    registerReadToggle.className = 'photo-import-final-toggle photo-import-read-toggle register-only';
-    registerReadToggle.onclick = function(){
-      row.registerRead = !row.registerRead;
-      syncPhotoImportReadAll();
-      refreshPhotoImportStatuses();
-    };
-    recognized.appendChild(registerReadToggle);
-
     // 所持済みの本: [読了にする] の対象に含めるか（確認のときだけ）
     const readToggle = document.createElement('button');
     readToggle.type = 'button';
@@ -680,10 +708,6 @@ function renderPhotoImportRows(){
       readToggle.textContent = read === '読了'
         ? '読了済み'
         : (row.markRead ? `✓ 読了にする（今: ${read}）` : `読了にしない（今: ${read}）`);
-
-      registerReadToggle.style.display = row.checked ? '' : 'none';
-      registerReadToggle.classList.toggle('is-active', row.registerRead);
-      registerReadToggle.textContent = row.registerRead ? '✓ 読了として登録' : '読了（今は未読で登録）';
 
       const title = photoImportState.titles.find(t => String(t.id) === String(row.titleId));
       const alreadyCompleted = !!title && String(title.completed || '').trim() === '完結済';
@@ -989,33 +1013,9 @@ function getRegistrablePhotoRows(){
 function updatePhotoImportRegisterButton(){
   const button = document.getElementById('photoImportRegisterButton');
   if(!button) return;
-  const targets = getRegistrablePhotoRows();
-  const readCount = targets.filter(row => row.registerRead).length;
-  button.textContent = readCount > 0
-    ? `登録確定（${targets.length}件・うち読了${readCount}件）`
-    : `登録確定（${targets.length}件）`;
-  button.disabled = photoImportState.busy || targets.length === 0;
-}
-
-//////////////////////////////
-// 読了として登録（行ごと／すべて）
-//////////////////////////////
-// 登録対象の行がすべて「読了として登録」か（DOM を使わない）
-function isPhotoReadAll(rows){
-  const targets = (rows || []).filter(row => row.checked);
-  return targets.length > 0 && targets.every(row => row.registerRead);
-}
-
-// 行の [読了] を切り替えたら「すべて読了として登録」のチェックを合わせる
-function syncPhotoImportReadAll(){
-  document.getElementById('photoImportReadDone').checked = isPhotoReadAll(photoImportState.rows);
-}
-
-// 「すべて読了として登録」で全行の [読了] をまとめて切り替える
-function applyPhotoImportReadAll(){
-  const read = document.getElementById('photoImportReadDone').checked;
-  photoImportState.rows.forEach(row => { row.registerRead = read; });
-  refreshPhotoImportStatuses();
+  const count = getRegistrablePhotoRows().length;
+  button.textContent = `登録確定（${count}件）`;
+  button.disabled = photoImportState.busy || count === 0;
 }
 
 //////////////////////////////
@@ -1044,8 +1044,7 @@ function registerPhotoImport(){
     volume: String(row.volume).trim(),
     boxId: row.boxId,
     label: `${row.titleName} ${String(row.volume).trim()}巻`,
-    markCompleted: row.markCompleted,
-    read: !!row.registerRead
+    markCompleted: row.markCompleted
   }));
 
   setPhotoImportBusy(true);
@@ -1068,30 +1067,29 @@ function registerPhotoImport(){
           if(title) title.completed = '完結済';
         });
       if((res.completedTitles || []).length > 0) refreshMasterData();
-      photoImportState.rows = photoImportState.rows.filter(row => !addedIds.has(row.rowId));
+      // 登録した行は一覧に残し、未読の所持済みの本として扱う（続けて [読了] で読了にできるように）
       targets.filter(row => addedIds.has(row.rowId)).forEach(row => {
-        const parsed = parseVolumeInput(row.volume);
-        if(!parsed.valid) return;
-        const key = `${row.titleId}|${parsed.values[0]}`;
-        photoImportState.existingKeys.add(key);
-        // 登録した本の読書状況も反映する（一覧に残る行で「読了済み」と誤表示しないように）
-        photoImportState.readStatuses[key] = row.registerRead ? '読了' : '未読';
+        applyRegisteredPhotoRow(row, photoImportState.existingKeys, photoImportState.readStatuses);
       });
       (res.duplicates || []).forEach(item => {
         const row = targets.find(t => t.rowId === item.rowId);
         const parsed = row ? parseVolumeInput(row.volume) : null;
         if(parsed && parsed.valid) photoImportState.existingKeys.add(`${row.titleId}|${parsed.values[0]}`);
+        if(row) row.checked = false;
       });
       renderPhotoImportRows();
 
-      // 対応が必要な行が残っていなければ、写真と候補一覧をクリアする
+      // 対応が必要な行（失敗した行など）が残っていなければ確認結果に戻る
       const pending = photoImportState.rows.some(row =>
         row.checked && row.status !== PHOTO_STATUS.DUPLICATE
       );
-      if(res.added > 0 && !pending) resetPhotoImport();
+      if(!pending) backToPhotoImportCheck();
 
       if(res.added > 0){
-        showSuccess(`${res.added} 件を登録しました` + (res.wishRemoved > 0 ? `（欲しい巻リストから${res.wishRemoved}件外しました）` : ''));
+        const readable = getPhotoReadKeys().length;
+        showSuccess(`${res.added} 件を登録しました`
+          + (res.wishRemoved > 0 ? `（欲しい巻リストから${res.wishRemoved}件外しました）` : '')
+          + (!pending && readable > 0 ? `。読んだ本は [読了（${readable}冊）] で読了にできます` : ''));
         loadRecentLibrary('globalRecentLibraryTable');
         loadLibrarySummary('libraryGlobal');
       } else {
@@ -1103,6 +1101,18 @@ function registerPhotoImport(){
       showError(error && error.message ? error.message : '登録に失敗しました');
     })
     .bulkAddLibraryFromPhoto(payload);
+}
+
+// 登録できた行を所持済み・未読にする（DOM を使わない）。existingKeys: Set、readStatuses: { 'TitleID|巻数': 状況 }
+// 登録対象から外し、[読了にする] の対象に含める（読んでいない本は行の [読了にしない] で外す）
+function applyRegisteredPhotoRow(row, existingKeys, readStatuses){
+  row.checked = false;
+  row.markRead = true;
+  const parsed = parseVolumeInput(row.volume);
+  if(!parsed.valid || parsed.values.length !== 1) return;
+  const key = `${row.titleId}|${parsed.values[0]}`;
+  existingKeys.add(key);
+  readStatuses[key] = '未読';
 }
 
 function resetPhotoImport(){
@@ -1156,6 +1166,5 @@ window.applyPhotoImportBulkBox = applyPhotoImportBulkBox;
 window.registerPhotoImport = registerPhotoImport;
 window.startPhotoImportRegister = startPhotoImportRegister;
 window.markPhotoImportRead = markPhotoImportRead;
-window.applyPhotoImportReadAll = applyPhotoImportReadAll;
 window.backToPhotoImportCheck = backToPhotoImportCheck;
 </script>

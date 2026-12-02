@@ -85,6 +85,34 @@ test('shouldApplyAddedPhotoTitle: 未照合の行と、同じ種別で別種別�
   assert.equal(client.shouldApplyAddedPhotoTitle(row('', '', '別作品'), '陰の実力者', added, titles), false);
 });
 
+test('applyRegisteredPhotoRow: 登録した行を所持済み・未読にし、[読了にする] の対象に含める', () => {
+  const keys = new Set();
+  const statuses = { 'T1|1': '未読', 'T1|2': '読了' };
+  const row = { titleId: 'T1', volume: ' 3 ', checked: true, markRead: false };
+  client.applyRegisteredPhotoRow(row, keys, statuses);
+  assert.deepEqual(Array.from(keys), ['T1|3']);
+  assert.equal(statuses['T1|3'], '未読');
+  assert.deepEqual([row.checked, row.markRead], [false, true]);
+
+  // 登録後の [読了にする] の対象: 登録した巻と、もともと所持していた未読の巻
+  const picked = client.pickPhotoReadKeys([
+    { key: 'T1|1', owned: true, markRead: true },
+    { key: 'T1|2', owned: true, markRead: true },
+    { key: 'T1|3', owned: true, markRead: row.markRead }
+  ], statuses);
+  assert.deepEqual(Array.from(picked), ['T1|1', 'T1|3']);
+});
+
+test('pickPhotoReadLabels: 読了にした巻の表示名（同じ巻は 1 つ、一覧にない巻は除く）', () => {
+  const labels = client.pickPhotoReadLabels([
+    { key: 'T1|1', label: '作品A 1巻' },
+    { key: 'T1|1', label: '作品A 1巻' },
+    { key: 'T2|3', label: '作品B 3巻' },
+    { key: '', label: '未照合 2巻' }
+  ], ['T2|3', 'T1|1', 'T9|1']);
+  assert.deepEqual(Array.from(labels), ['作品B 3巻', '作品A 1巻']);
+});
+
 test('getPhotoImportStep: 写真を選ぶ → 所持を確認 → 未所持を登録 → 完了', () => {
   assert.equal(client.getPhotoImportStep({ reviewing: false, mode: 'check', hasResult: false }), 1);
   assert.equal(client.getPhotoImportStep({ reviewing: true, mode: 'check', hasResult: false }), 2);
@@ -102,19 +130,6 @@ test('pickPhotoReadKeys: 所持済みで読了でなく、外していない巻�
     { key: 'T1|4', owned: false, markRead: true }
   ], statuses);
   assert.deepEqual(Array.from(keys), ['T1|1']);
-});
-
-test('isPhotoReadAll: 登録対象の行がすべて読了として登録のときだけ true', () => {
-  assert.equal(client.isPhotoReadAll([]), false);
-  assert.equal(client.isPhotoReadAll([{ checked: false, registerRead: false }]), false);
-  assert.equal(client.isPhotoReadAll([
-    { checked: true, registerRead: true },
-    { checked: false, registerRead: false }
-  ]), true);
-  assert.equal(client.isPhotoReadAll([
-    { checked: true, registerRead: true },
-    { checked: true, registerRead: false }
-  ]), false);
 });
 
 test('checkVolumeRename: 1 巻だけ・変わっていない・同じ作品の巻と重なるときはメッセージ', () => {

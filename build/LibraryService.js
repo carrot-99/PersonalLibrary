@@ -183,10 +183,10 @@ function getRecentLibrary(){
 
 // ----------------------
 // バルク追加（複数行）
-// entries: [{titleId, volume, boxId, readStatus}, ...]（boxId は任意。空ならBoxなし。readStatus は任意で、その行だけの読書状況）
+// entries: [{titleId, volume, boxId}, ...]（boxId は任意。空ならBoxなし）
 // 戻り値: { added: number, errors: [{line, message}], messages: [] }
 // ----------------------
-// readStatus: 登録した本の読書状況（行に readStatus がなければこれ。省略時は未読）
+// readStatus: 登録した本の読書状況（省略時は未読）
 function addBulkVolumesWeb(entries, readStatus){
 
   if(!Array.isArray(entries) || entries.length === 0){
@@ -199,8 +199,6 @@ function addBulkVolumesWeb(entries, readStatus){
 
   const errors = [];
   const rows = [];
-  const statuses = [];
-  const defaultStatus = READ_STATUSES.includes(readStatus) ? readStatus : READ_NEW_STATUS;
   let lastId = getMaxId(SHEETS.LIBRARY);
   const today = getToday();
 
@@ -239,17 +237,13 @@ function addBulkVolumesWeb(entries, readStatus){
       lastId = generateNextId('L', lastId);
       const row = [lastId, titleId, boxId, volume, today];
       rows.push(row);
-      // 読書状況は行ごとに指定できる（e.readStatus。なければ引数の readStatus）
-      statuses.push(READ_STATUSES.includes(e.readStatus) ? e.readStatus : defaultStatus);
 
       // 追従データにも追加して重複チェックに反映
       data.push(row);
     });
 
     appendLibraryRows(rows);
-    READ_STATUSES.forEach(status => {
-      writeReadStatuses(rows.filter((row, i) => statuses[i] === status).map(row => row[0]), status);
-    });
+    writeReadStatuses(rows.map(row => row[0]), READ_STATUSES.includes(readStatus) ? readStatus : READ_NEW_STATUS);
     const added = rows.length;
 
     const messages = [];

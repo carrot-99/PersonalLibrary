@@ -29,38 +29,12 @@ test('addNewVolumeWeb: 新しく登録した本は未読（シートがなけれ
   assert.equal(gas.getLibrarySummary().unread, 2);
 });
 
-test('addBulkVolumesWeb / bulkAddLibraryFromPhoto: 読了として登録もできる', () => {
+test('addBulkVolumesWeb / bulkAddLibraryFromPhoto: 読了として登録もできる（写真から登録は常に未読）', () => {
   const { gas, ss } = loadServer(baseSheets());
-  gas.addBulkVolumesWeb([{ titleId: 'T000002', volume: '2', boxId: 'B01' }]);
+  gas.addBulkVolumesWeb([{ titleId: 'T000002', volume: '2', boxId: 'B01' }], '読了');
   const res = gas.bulkAddLibraryFromPhoto([{ rowId: 'r1', titleId: 'T000002', volume: '3', boxId: 'B01', label: 'よつばと! 3巻' }], { read: true });
   assert.equal(res.added, 1);
-  gas.bulkAddLibraryFromPhoto([{ rowId: 'r2', titleId: 'T000002', volume: '4', boxId: 'B01', label: 'よつばと! 4巻' }]);
-  assert.deepEqual(statuses(ss), { L000004: '未読', L000005: '読了', L000006: '未読' });
-});
-
-test('bulkAddLibraryFromPhoto: 行ごとに読了・未読を選べる（行の read が options.read より優先）', () => {
-  const { gas, ss } = loadServer(baseSheets());
-  const row = (id, volume, read) => Object.assign(
-    { rowId: id, titleId: 'T000002', volume, boxId: 'B01', label: `よつばと! ${volume}巻` },
-    read === undefined ? {} : { read });
-  const res = gas.bulkAddLibraryFromPhoto([
-    row('r1', '2', true),
-    row('r2', '3', false),
-    row('r3', '4', true),
-    row('r4', '5')
-  ], { read: true });
-  assert.equal(res.added, 4);
-  assert.deepEqual(statuses(ss), { L000004: '読了', L000005: '未読', L000006: '読了', L000007: '読了' });
-});
-
-test('addBulkVolumesWeb: 行の readStatus があればそれを使う', () => {
-  const { gas, ss } = loadServer(baseSheets());
-  gas.addBulkVolumesWeb([
-    { titleId: 'T000002', volume: '2', boxId: 'B01', readStatus: '読書中' },
-    { titleId: 'T000002', volume: '3', boxId: 'B01' },
-    { titleId: 'T000002', volume: '4', boxId: 'B01', readStatus: '不明' }
-  ], '読了');
-  assert.deepEqual(statuses(ss), { L000004: '読書中', L000005: '読了', L000006: '読了' });
+  assert.deepEqual(statuses(ss), { L000004: '読了', L000005: '未読' });
 });
 
 test('setReadStatusWeb: 複数の書籍をまとめて変更し、既存の行は書き換える', () => {
